@@ -77,6 +77,24 @@ Every pointer in the port is a flat host pointer, but the sources still build fa
 
 A far pointer's offset wraps at 64 KB and a host pointer does not. Where the game relies on it (UW2: the cutscene player walks a large EMS page's records past E000:FFFF), runtime/port/mem/frame.c maps the frame's 64 KB twice in a row (shared memory with `mmap` on macOS and Linux, a section viewed twice on Windows), with an inaccessible page after, so a pointer that runs on past the end wraps to the start as in DOS and one that runs further faults at once.
 
+### Protected mode and Phar Lap
+
+A program linked with Phar Lap's 286|DOS-Extender runs in 80286 protected mode, with 16-bit code as a real-mode program has, but where that one has paragraph numbers it has selectors: each names a descriptor, with a linear base and a limit, in the processor's local descriptor table. Segment arithmetic is gone, and in its place come the extender's calls (`DosAllocRealSeg`, `DosAllocLinMem`, `DosMapLinSeg`, `DosSetPassToProtVec`) and, in a program with a memory manager of its own, writes to the descriptor table. `[port] extender = "pharlap"` builds runtime/pharlap/ with the port for it, in place of the paragraph map:
+
+- **`selmap.c`** keeps one block of host memory as the machine's linear memory and a real descriptor table (`sel_table`, `protmode.h`), and defines `MK_FP`, `FP_SEG`, `FP_OFF`, `movedata` and the rest of parmap.c's names but the far heap's over them. A program's own C that walks or writes the table works on it as it is: a `struct sel_desc` has the processor's 8 bytes.
+- **`pharlap.c`** gives each extender call its meaning there. `include/phapi.h` is the stand-in for Phar Lap's header, which is not in Exhume; it declares the calls a ported program has needed so far, and a program that uses another adds it.
+- **`progmem.c`** finds the program's own image and the game thread's stack on Linux, macOS and Windows, so that `_DS` and `_SS` are selectors whose offsets are right (`sel_game_thread`, on the game's thread before its main).
+
+What a port has to know about it:
+
+- **A block does not move.** A memory manager under an extender may slide its blocks together and rebase their selectors, which a program's selector:offset pointers never notice. The port's pointers are host addresses, so the project's replacement for such a manager gives it more memory instead.
+- **A block longer than 64 KB** had no pointers past its first 64 KB but those made through a selector pointed there. `FP_SEG` of such a pointer uses a ring of 32 selectors for that (`sel_alias_to`), so the selector it gives is good until 32 more are pointed elsewhere.
+- **The program's data is one region**, however large it is on the host, so an offset into it can be longer than 16 bits. Where a program keeps far pointers as 32-bit integers (in a script's stack, or a saved game), `sel_far32` and `sel_ptr32` convert them: the selector and offset always fit.
+- **The far heap is the project's.** parmap.c's `farmalloc`, `farfree`, `farcoreleft`, `coreleft` and the rest stand for Borland's real-mode heap. A program under an extender gets its memory from the extender's calls, often through a manager of its own, so a project that uses those names defines them, over `DosAllocLinMem` or its manager.
+- **Memory is found by its selector.** A pointer into a block that the program mapped itself belongs to that block's selector only once `sel_own` says so; pharlap.c says it for conventional memory, and the project's memory manager for its own blocks.
+
+runtime/tests/pharlap_test.c tests the layer on the host, without a game.
+
 ### Near pointers in integers
 
 A near pointer is 16 bits in DOS, so sources pass and store them in `int`s; on the host that truncates them. Each becomes a `NEARPTR` (`intptr_t` on the host) or `UNEARPTR` where two are compared unsigned, and the channels that carry one are retyped (UW2: 33 sites, among them a callback argument family, the input handlers' argument and the render database's words, which now hold `FP_OFF` values).
