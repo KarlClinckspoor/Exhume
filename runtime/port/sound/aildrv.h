@@ -106,6 +106,15 @@ typedef struct Synth {
        1992 sources 2.14 has (UW2's): set by ail.c from the user's .ADV file. Its XMIDI shell and
        YAMAHA.INC predate 2.14's in the ways xmidi.c and yamaha.c mark "1991" */
     int rev1991;
+    /* the XMIDI shell is 2.14's as released (XMIDI.ASM 1.10 and later, "new time signature
+       function"), not the earlier one UW1's and UW2's drivers have: set by the project for a
+       driver built from it (xmidi.c marks the places "2.14") */
+    int rev214;
+    /* Origin's 1993 changes to 2.14's shell ("Sound System Modifications 10-13-1993 By Aaron
+       Martin", in Ultima VIII's A16MT32.DLL and A16SBFM.DLL): the measure count is the music's
+       own, set by its CALLBACK_TRIG controllers, never counted from the beats or the time
+       signatures, and the beat and bar queries are not advanced (xmidi.c, "Origin 1993") */
+    int origin1993;
 } Synth;
 
 /* ---- the XMIDI shell (xmidi.c) ------------------------------------------------------ */
@@ -135,7 +144,7 @@ void xmidi_map_seq_channel(struct Xmidi *x, int seq, int seqchan, int physchan);
 int xmidi_true_seq_channel(struct Xmidi *x, int seq, int seqchan);
 int xmidi_beat_count(struct Xmidi *x, int seq);
 int xmidi_bar_count(struct Xmidi *x, int seq);
-void xmidi_branch_index(struct Xmidi *x, int seq, int marker);
+int xmidi_branch_index(struct Xmidi *x, int seq, int marker);  /* 1: the marker was found */
 void xmidi_send_cv(struct Xmidi *x, unsigned stat, unsigned d1, unsigned d2);
 unsigned xmidi_lock_channel(struct Xmidi *x);
 void xmidi_release_channel(struct Xmidi *x, int chan);

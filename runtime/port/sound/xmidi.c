@@ -15,6 +15,17 @@
    denominator below 4; branch_index leaves the FOR loops alone; shutdown_driver has no init_OK
    test and does not call shutdown_synth.
 
+   AIL 2.14 as released (Synth.rev214; the shell XMIDI.ASM 1.10 and later, checked against
+   Ultima VIII's drivers, which are 2.14's with Origin's changes below): rewind_seq starts the
+   bar count at -1 and both fractions at 0, so no beat is counted before the first time
+   signature; a time signature and a CLEAR_BEAT_BAR set the beat fraction to minus one
+   interval, and a time signature starts a bar; serve_driver advances the beat after it plays
+   the interval's notes; the beat and bar queries return the counts QUANT_ADVANCE intervals
+   ahead, and no bar below 0. Origin's 1993 build of it (Synth.origin1993, "Sound System
+   Modifications 10-13-1993", Ultima VIII) never counts bars itself: a CALLBACK_TRIG sets the
+   bar count to its value, which is how Ultima VIII's music marks its measures, and the
+   queries are not advanced.
+
    The sequence state lives here, not in the state table the game passes (the game only
    allocates it, AIL_state_table_size bytes, and never reads it); the pointers into the
    XMIDI image are host pointers into the game's buffer. Sequence handles are the byte offsets
@@ -26,6 +37,7 @@
 #define QUANT_RATE      120
 #define QUANT_TIME      8333
 #define QUANT_TIME_16   0x208D5L        /* 16,000,000 / QUANT_RATE */
+#define QUANT_ADVANCE   1               /* 2.14: the queries' beat and bar, n intervals ahead */
 #define MAX_NOTES       32
 #define FOR_NEST        4
 #define NSEQS           8
@@ -156,11 +168,11 @@ static void rewind_seq(Xmidi *x, Seq *q)
     q->tempo_percent = q->tempo_target = 100;
     q->tempo_error = 0;
     q->beat_count = 0;
-    q->measure_count = 0;
-    q->beat_fraction = x->s->rev1991 ? 0 : QUANT_TIME_16;   /* 1.07: "beat fraction initialized
-                                                               nonzero"; 1991: 0 */
+    q->measure_count = x->s->rev214 ? -1 : 0;
+    q->beat_fraction = x->s->rev214 || x->s->rev1991 ? 0 : QUANT_TIME_16;  /* 1.07: "beat
+                                                     fraction initialized nonzero"; 1991, 2.14: 0 */
     q->time_numerator = 4;              /* 4/4 */
-    q->time_fraction = QUANT_TIME_16;
+    q->time_fraction = x->s->rev214 ? 0 : QUANT_TIME_16;   /* 2.14: none before a time signature */
     q->time_per_beat = 0x7A1200;        /* 500000 us a beat * 16, 120 beats a minute */
 }
 
@@ -323,11 +335,15 @@ static int XMIDI_control(Xmidi *x, Seq *q, int chan, int con, int val)
     case CLEAR_BEAT_BAR:
         q->beat_count = 0;
         q->measure_count = 0;
-        q->beat_fraction = x->s->rev1991 ? 0 : q->time_fraction; /* the old way: one interval's
+        q->beat_fraction = x->s->rev214 ? -q->time_fraction   /* 2.14: minus one interval */
+                         : x->s->rev1991 ? 0 : q->time_fraction; /* the old way: one interval's
                                                                     worth; 1991: 0 */
         return 3;
     case CALLBACK_TRIG:
-        q->cur_callback = (int16_t)dx;          /* UW2 installs no callback function */
+        if (x->s->origin1993)                   /* Origin 1993: the music's own bar count */
+            q->measure_count = (int16_t)dx;
+        else
+            q->cur_callback = (int16_t)dx;      /* UW2 installs no callback function */
         return 3;
     case FOR_LOOP:
         for (i = 0; i < FOR_NEST; i++)
@@ -428,7 +444,12 @@ static int XMIDI_meta(Xmidi *x, Seq *q)
             for (i = 0; i < (1 << cl); i++) f += QUANT_TIME_16;
         }
         q->time_fraction = f;
-        q->beat_fraction = q->time_fraction;
+        if (x->s->rev214) {                 /* 2.14: minus one interval, and a new bar */
+            q->beat_fraction = -f;
+            q->beat_count = 0;
+            if (!x->s->origin1993) q->measure_count++;
+        } else
+            q->beat_fraction = q->time_fraction;
         break;
     case 0x51:                              /* tempo, microseconds a beat, times 16 */
         q->time_per_beat = (int32_t)(((uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2]) << 4);
@@ -454,6 +475,20 @@ static int beat_due(int32_t f, int32_t tpb)
     return (int16_t)f >= (int16_t)tpb;
 }
 
+/* the beat: one interval's time fraction more, a beat when it reaches the time per beat, and
+   a bar when the beats reach the numerator (Origin 1993: the music counts the bars) */
+static void advance_beat(Xmidi *x, Seq *q)
+{
+    q->beat_fraction += q->time_fraction;
+    if (beat_due(q->beat_fraction, q->time_per_beat)) {
+        q->beat_fraction -= q->time_per_beat;
+        if ((uint16_t)++q->beat_count >= (uint16_t)q->time_numerator) {
+            q->beat_count = 0;
+            if (!x->s->origin1993) q->measure_count++;
+        }
+    }
+}
+
 /* ---- the driver's entry points ----------------------------------------------------- */
 
 void xmidi_serve(Xmidi *x)
@@ -476,15 +511,7 @@ void xmidi_serve(Xmidi *x)
         if (ax < 0) goto chk_t_grad;
         for (;;) {
             q->tempo_error = (int16_t)ax;
-            /* the beat, before the interval (1.09's order) */
-            q->beat_fraction += q->time_fraction;
-            if (beat_due(q->beat_fraction, q->time_per_beat)) {
-                q->beat_fraction -= q->time_per_beat;
-                if ((uint16_t)++q->beat_count >= (uint16_t)q->time_numerator) {
-                    q->beat_count = 0;
-                    q->measure_count++;
-                }
-            }
+            if (!x->s->rev214) advance_beat(x, q);  /* the beat, before the interval (1.09) */
             if (q->note_count) {            /* turn off any expired notes */
                 for (b = 0; b < MAX_NOTES && q->note_count; b++) {
                     if (q->note_chan[b] == 0xFF) continue;
@@ -542,6 +569,7 @@ end_event:
                     if (q->status != SEQ_PLAYING) goto next_seq;
                 }
             }
+            if (x->s->rev214) advance_beat(x, q);   /* 2.14: the beat, after the interval */
             ax = q->tempo_error - 100;
             if (ax < 0) break;
         }
@@ -731,16 +759,41 @@ unsigned xmidi_seq_status(Xmidi *x, int h)
     return q ? (unsigned)q->status : 0;
 }
 
+/* advance_count: the beat and the bar, as 2.14 gives them, QUANT_ADVANCE intervals ahead (not
+   Origin 1993's) and no bar below 0; the earlier shells give the counts as they are */
+static void advance_count(Xmidi *x, Seq *q, int *beat, int *bar)
+{
+    int ax = q->beat_count, dx = q->measure_count, di;
+    int32_t f = q->beat_fraction;
+    if (x->s->rev214 && !x->s->origin1993)
+        for (di = 0; di < QUANT_ADVANCE; di++) {
+            f += q->time_fraction;
+            if (beat_due(f, q->time_per_beat)) {
+                f -= q->time_per_beat;
+                if ((uint16_t)++ax >= (uint16_t)q->time_numerator) { ax = 0; dx++; }
+            }
+        }
+    if (x->s->rev214 && dx < 0) dx = 0;
+    *beat = (int16_t)ax;
+    *bar = (int16_t)dx;
+}
+
 int xmidi_beat_count(Xmidi *x, int h)
 {
     Seq *q = seq_of(x, h);
-    return q ? q->beat_count : -1;
+    int beat, bar;
+    if (!q) return -1;
+    advance_count(x, q, &beat, &bar);
+    return beat;
 }
 
 int xmidi_bar_count(Xmidi *x, int h)
 {
     Seq *q = seq_of(x, h);
-    return q ? q->measure_count : -1;
+    int beat, bar;
+    if (!q) return -1;
+    advance_count(x, q, &beat, &bar);
+    return bar;
 }
 
 void xmidi_map_seq_channel(Xmidi *x, int h, int seqchan, int physchan)
@@ -755,12 +808,12 @@ int xmidi_true_seq_channel(Xmidi *x, int h, int seqchan)
     return q ? q->chan_map[(seqchan - 1) & 15] + 1 : -1;
 }
 
-void xmidi_branch_index(Xmidi *x, int h, int marker)
+int xmidi_branch_index(Xmidi *x, int h, int marker)
 {
     Seq *q = seq_of(x, h);
     uint8_t *di;
     unsigned cx, i;
-    if (!q || !q->RBRN || !tag(q->RBRN, "RBRN")) return;
+    if (!q || !q->RBRN || !tag(q->RBRN, "RBRN")) return 0;
     cx = q->RBRN[8] | q->RBRN[9] << 8;
     for (di = q->RBRN + 10; cx; cx--, di += 6)
         if (di[0] == (uint8_t)marker) {
@@ -770,8 +823,9 @@ void xmidi_branch_index(Xmidi *x, int h, int marker)
             flush_note_queue(x, q);
             if (!x->s->rev1991)             /* 1991: the FOR loops are left as they are */
                 for (i = 0; i < FOR_NEST; i++) q->FOR_loop_cnt[i] = -1;
-            return;
+            return 1;
         }
+    return 0;
 }
 
 unsigned xmidi_rel_tempo(Xmidi *x, int h)
