@@ -38,6 +38,30 @@ void delay(unsigned ms);
 struct dfree { unsigned df_avail, df_total, df_bsec, df_sclus; };
 void getdfree(unsigned char drive, struct dfree *df);
 
+/* The directory search in Microsoft's form, on findfirst's (dir.h): the same 43 bytes as an ffblk,
+   packed (compat.h packs the game's view; borland.c packs its own), DOS's 32-bit size. 0, or DOS's
+   error: 18 when nothing (more) matches. */
+#pragma pack(push, 1)
+struct find_t {
+    char reserved[21];
+    char attrib;
+    unsigned short wr_time;
+    unsigned short wr_date;
+    int size;
+    char name[13];
+};
+#pragma pack(pop)
+unsigned _dos_findfirst(const char *path, unsigned attrib, struct find_t *found);
+unsigned _dos_findnext(struct find_t *found);
+
+/* The drive (1 for A:): the port has one, C:, the game's own directory (direct.h too). DOS's
+   unsigned is 16 bits. */
+void _dos_getdrive(unsigned short *drive);
+
+/* Ctrl-Break's handler (int 23h): kept, and never called, as the port has no Ctrl-Break. Its
+   int is DOS's, 16 bits. */
+void ctrlbrk(short (*handler)(void));
+
 /* Borland's overlay manager (OVERLAY.LIB): the port has no overlays, so this does nothing. */
 int _OvrInitEms(unsigned emsHandle, unsigned firstPage, unsigned pages);
 

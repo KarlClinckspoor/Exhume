@@ -194,6 +194,9 @@ char *strupr(char *s);
 char *strlwr(char *s);
 int stricmp(const char *a, const char *b);
 int strnicmp(const char *a, const char *b, size_t n);
+/* string.h's far forms: the port has one memory, and a far pointer is a pointer */
+size_t _fstrlen(const char *s);
+void *_fmemcpy(void *dst, const void *src, size_t n);
 #ifndef _WIN32                          /* MinGW's stdlib.h declares environ as a macro */
 extern char **environ;
 #endif

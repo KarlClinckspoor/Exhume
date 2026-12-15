@@ -31,6 +31,12 @@ int findnext(struct ffblk *ff);
 int getcurdir(int drive, char *dir);
 int getdisk(void);
 int setdisk(int drive);
+/* fnsplit's answer: the parts it found */
+#define WILDCARDS 0x01
+#define EXTENSION 0x02
+#define FILENAME 0x04
+#define DIRECTORY 0x08
+#define DRIVE 0x10
 int fnsplit(const char *path, char *drive, char *dir, char *name, char *ext);
 void fnmerge(char *path, const char *drive, const char *dir, const char *name, const char *ext);
 #endif

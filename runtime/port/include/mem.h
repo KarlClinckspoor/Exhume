@@ -3,6 +3,6 @@
 #define EXHUME_PORT_MEM_H
 #include <string.h>
 #include <dos.h>
-void movmem(const void *src, void *dst, unsigned n);
+void movmem(const void *src, void *dst, unsigned n);       /* overlapping, as memmove */
 void setmem(void *dst, unsigned n, char value);
 #endif

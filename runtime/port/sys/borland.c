@@ -913,6 +913,145 @@ int findfirst(const char *path, struct ffblk *ff, int attrib)
     return findnext(ff);
 }
 
+/* _dos_findfirst and _dos_findnext: findfirst's search, in Microsoft's form, whose record is the
+   ffblk's 43 bytes under other names (include/dos.h) */
+#pragma pack(push, 1)
+struct find_t {
+    char reserved[21];
+    char attrib;
+    unsigned short wr_time;
+    unsigned short wr_date;
+    int size;
+    char name[13];
+};
+#pragma pack(pop)
+_Static_assert(sizeof(struct find_t) == sizeof(struct ffblk), "find_t is an ffblk");
+
+unsigned _dos_findfirst(const char *path, unsigned attrib, struct find_t *found)
+{
+    return findfirst(path, (struct ffblk *)found, (int)attrib) ? 18 : 0;
+}
+
+unsigned _dos_findnext(struct find_t *found)
+{
+    return findnext((struct ffblk *)found) ? 18 : 0;
+}
+
+/* fnsplit and fnmerge (dir.h): a DOS path's drive, folder (with its last backslash), name (8
+   characters) and extension (with its dot, 3 more), each cut to Borland's lengths; a null part is
+   not written */
+#define PART(dst, src, n, max) do { if (dst) { size_t l_ = (n) < (max) - 1 ? (n) : (max) - 1;         memcpy(dst, src, l_); (dst)[l_] = 0; } } while (0)
+
+int fnsplit(const char *path, char *drive, char *dir, char *name, char *ext)
+{
+    const char *p = path, *slash = NULL, *dot, *q;
+    int found = 0;
+    size_t n;
+    if (p[0] && p[1] == ':') {
+        PART(drive, p, 2, 3);
+        found |= 0x10;
+        p += 2;
+    } else PART(drive, p, 0, 3);
+    for (q = p; *q; q++)
+        if (*q == '\\' || *q == '/') slash = q;
+    if (slash) {
+        PART(dir, p, (size_t)(slash + 1 - p), 66);
+        found |= 0x08;
+        p = slash + 1;
+    } else PART(dir, p, 0, 66);
+    dot = strrchr(p, '.');
+    n = dot ? (size_t)(dot - p) : strlen(p);
+    PART(name, p, n, 9);
+    if (n) found |= 0x04;
+    if (dot) {
+        PART(ext, dot, strlen(dot), 5);
+        found |= 0x02;
+    } else PART(ext, p, 0, 5);
+    if (strpbrk(p, "*?")) found |= 0x01;
+    return found;
+}
+
+void fnmerge(char *path, const char *drive, const char *dir, const char *name, const char *ext)
+{
+    char out[80] = "";
+    size_t l;
+    if (drive && *drive) { out[0] = drive[0]; out[1] = ':'; out[2] = 0; }
+    if (dir && *dir) {
+        strncat(out, dir, sizeof out - strlen(out) - 1);
+        l = strlen(out);
+        if (l && out[l - 1] != '\\' && out[l - 1] != '/' && l < sizeof out - 1) strcat(out, "\\");
+    }
+    if (name) strncat(out, name, sizeof out - strlen(out) - 1);
+    if (ext && *ext) {
+        if (*ext != '.' && strlen(out) < sizeof out - 1) strcat(out, ".");
+        strncat(out, ext, sizeof out - strlen(out) - 1);
+    }
+    strcpy(path, out);
+}
+
+/* The drives: the port has one, C:, the game's own directory, whose current folder is its root
+   (bc_chdir). getdisk counts from 0, the rest from 1; setdisk gives the number of drives. */
+int getdisk(void) { return 2; }
+int setdisk(int drive) { (void)drive; return 3; }
+int _getdrive(void) { return 3; }
+void _dos_getdrive(unsigned short *drive) { *drive = 3; }
+int _chdrive(int drive) { return drive == 3 ? 0 : -1; }
+
+char *_getdcwd(int drive, char *buf, int n)
+{
+    static const char root[] = "C:\\";
+    if (drive != 0 && drive != 3) { errno = EACCES; return NULL; }
+    if (!buf) {
+        if (!(buf = malloc(n > (int)sizeof root ? (size_t)n : sizeof root))) return NULL;
+    } else if (n < (int)sizeof root) { errno = ERANGE; return NULL; }
+    strcpy(buf, root);
+    return buf;
+}
+
+/* Ctrl-Break's handler: the port has no Ctrl-Break */
+static short (*break_handler)(void);
+void ctrlbrk(short (*handler)(void)) { break_handler = handler; }
+
+/* The memory calls of mem.h and string.h's far forms: one memory */
+void movmem(const void *src, void *dst, unsigned n) { memmove(dst, src, n); }
+void setmem(void *dst, unsigned n, char value) { memset(dst, value, n); }
+size_t _fstrlen(const char *s) { return strlen(s); }
+void *_fmemcpy(void *dst, const void *src, size_t n) { return memcpy(dst, src, n); }
+
+/* conio's text window and cursor, 1-based, as Borland keeps them: no text screen is drawn */
+static int text_mode = 3, text_last = 3, text_cols = 80, text_rows = 25;
+static int win_l = 1, win_t = 1, win_r = 80, win_b = 25, cur_x = 1, cur_y = 1;
+
+void window(int left, int top, int right, int bottom)
+{
+    if (left < 1 || top < 1 || right > text_cols || bottom > text_rows || left > right || top > bottom) return;
+    win_l = left; win_t = top; win_r = right; win_b = bottom;
+    cur_x = cur_y = 1;
+}
+
+void gotoxy(int x, int y)
+{
+    if (x < 1 || y < 1 || x > win_r - win_l + 1 || y > win_b - win_t + 1) return;
+    cur_x = x;
+    cur_y = y;
+}
+
+int wherex(void) { return cur_x; }
+int wherey(void) { return cur_y; }
+
+void textmode(int mode)
+{
+    if (mode == -1) mode = text_last;
+    text_last = text_mode;
+    text_mode = mode;
+    text_cols = mode == 0 || mode == 1 ? 40 : 80;
+    text_rows = mode == 64 ? 50 : 25;
+    win_l = win_t = 1;
+    win_r = text_cols;
+    win_b = text_rows;
+    cur_x = cur_y = 1;
+}
+
 /* The rest of <dos.h> the game names but the boot path does not reach. */
 void disable(void) {}
 void enable(void) {}
