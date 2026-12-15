@@ -67,6 +67,12 @@ static void unlock(void)
     pthread_mutex_unlock(&mx);
 }
 
+/* The same lock for a game's own sound code: a mixer that hands the card its blocks from the game's
+   thread (audio_dac_play) holds it, as the drivers here do, so that the timer thread does not render
+   the blocks meanwhile (Ultima VIII's SBDAC.ASM) */
+void ail_lock(void) { lock(); }
+void ail_unlock(void) { unlock(); }
+
 /* ---- the logs ------------------------------------------------------------------------- */
 
 static FILE *ail_log_fp, *hw_log_fp;

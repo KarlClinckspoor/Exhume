@@ -181,6 +181,11 @@ void hw_mpu_byte(unsigned b);
 uint64_t hw_dac_play(const uint8_t *data, uint32_t n, unsigned tc, uint64_t t_us);
 void hw_dac_stop(uint64_t t_us);
 void hw_dac_level(unsigned left, unsigned right, uint64_t t_us);
+/* The lock every driver entry and every tick hold, for a game's own code that calls audio.c from
+   the game's thread (audio_dac_play, say). Recursive. */
+void ail_lock(void);
+void ail_unlock(void);
+
 /* The AIL timer clock: microseconds of the emulated PIT since AIL_startup. */
 uint64_t ail_now_us(void);
 void ail_log(const char *fmt, ...);
