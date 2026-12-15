@@ -176,9 +176,16 @@ void pic_handler(int irq, void (*fn)(void));
 void pic_raise(int irq);
 
 /* The PIT (sys/pit.c): the port's timer thread gives AIL's timers (sound/ail.c) the time
-   that passes, and runs the BIOS tick at 18.2 Hz and the keyboard's typematic repeat. */
+   that passes, and runs the BIOS tick at 18.2 Hz and the keyboard's typematic repeat. Channel 0
+   as a game programs it through ports 40h to 43h: each of its ticks goes to AIL (ail_pit_tick)
+   and raises IRQ 0 at the PICs. */
 void pit_start(void);
 uint32_t pit_bios_ticks(void);                 /* 18.2 Hz ticks since start, as 0040:006C */
+int pit_port(unsigned port);
+void pit_outb(unsigned port, uint8_t v);
+uint8_t pit_inb(unsigned port);
+uint32_t pit_ch0_divisor(void);                /* channel 0's, 1 to 65536 */
+void pit_clocks(uint64_t n);                   /* n input clocks have passed (the PIT thread) */
 
 /* Frame pacing (sys/pace.c): the game's thread, before it draws a 3D frame, waits until
    PORT_FRAME_TICKS ticks of the game's clock (the 256 Hz *Time, read through CLOCK) have passed

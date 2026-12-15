@@ -59,6 +59,13 @@ jobs:
               runtime/tests/pic_test.c runtime/port/sys/pic.c -lpthread -o "$RUNNER_TEMP/pic"
             "$RUNNER_TEMP/pic"
           done
+      - name: The PIT's channel 0, on the host
+        run: |
+          for cc in "gcc" "clang" "gcc -fsanitize=address,undefined"; do
+            $cc -std=gnu11 -Wall -Wextra -Werror -I runtime/tests -I runtime/port -I runtime/port/platform \
+              runtime/tests/pit_test.c runtime/port/sys/pit.c runtime/port/sys/pic.c -lpthread -o "$RUNNER_TEMP/pit"
+            "$RUNNER_TEMP/pit"
+          done
       - name: Every tool compiles
         run: python3 -m py_compile tools/*.py examples/uw2/*.py
       - name: actionlint

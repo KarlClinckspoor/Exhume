@@ -30,6 +30,7 @@ void *audio_host_fopen_v(const char *path);
 void ail_set_logs(const char *ail_path, const char *hw_path);
 void ail_set_slaved(int on);
 void ail_pit_advance(uint64_t ns);
+void ail_pit_tick(uint32_t divisor);    /* a tick of the PIT the game programmed (AIL_GAME_PIT) */
 void port_clock_read(uint32_t t);
 
 #endif

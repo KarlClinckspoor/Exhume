@@ -17,6 +17,16 @@
    AIL held interrupts off. The driver writes go to the FM chips, the MT-32 and the DAC
    (audio.c) at the time of the tick that made them.
 
+   A game that programs the PIT itself and runs AIL's timer from its own kernel (Ultima VIII:
+   Miles' AIL16, whose API_timer the kernel's AilTimer process calls, and which calls the game's
+   hook_timer_process, unhook_timer_process and set_PIT_period) defines AIL_GAME_PIT in its
+   ailgame.h, and those three. Then the hardware's time (the drivers' tick, the DAC, the chips'
+   rendering) moves with the PIT the game programmed (sys/pit.c's channel 0, ail_pit_tick), or
+   under replay with the replayed clock, one tick of the PIT's divisor a tick of the clock; the
+   timers' DDA runs only when the game calls API_timer; the first timer registered hooks the
+   game's process and the last released unhooks it; a change of the timers' period goes to
+   set_PIT_period; and the BIOS's timer is the game's own business.
+
    Logs for checking the drivers (docs/port.md, "Sound"): --ail-log FILE writes every AIL
    call the game makes and every driver service, with the data it passed, and --hw-log FILE
    every register write and MIDI byte, both with the tick they belong to; tools/ailcheck.py
@@ -168,6 +178,13 @@ static int slaved;                          /* ticks come from the replayed cloc
 static void drv_serve(int h);
 static void digi_ticks(void);
 
+#ifdef AIL_GAME_PIT
+/* the game's hooks; set_PIT_period takes the period's low word, as AIL16 pushed it */
+void hook_timer_process(void);
+void unhook_timer_process(void);
+void set_PIT_period(int16_t us);
+#endif
+
 static void init_DDA_arrays(void)
 {
     int i;
@@ -189,6 +206,9 @@ static void program_timers(void)
         if (tm[i].state && tm[i].period < m) m = tm[i].period;
     if (m != pit_period) {
         pit_period = m;
+#ifdef AIL_GAME_PIT
+        set_PIT_period((int16_t)(m & 0xFFFFu));
+#endif
         for (i = 0; i < NTIMERS; i++) tm[i].accum = 0;
     }
 }
@@ -198,21 +218,28 @@ static void program_timers(void)
    us for the 256 Hz clock's 3906, and the digital buffers play in that real time */
 #define PIT_HZ 1193182u
 
+#ifndef AIL_GAME_PIT
 static uint32_t pit_divisor(uint32_t us)
 {
     return us >= 0xD68Du ? 65536u : us * 10000u / 8380u;
 }
+#endif
 
-/* API_timer: one PIT tick. Timer 16 is the BIOS's, which the port keeps in pit.c. */
-static void api_timer(void)
+/* One tick of the PIT, divisor input clocks long: the hardware's time, the digital drivers'
+   transfers, and the chips rendered up to it */
+static void hw_tick(uint32_t divisor)
 {
-    int i;
-    if (pit_period == 0xFFFFFFFFu || pit_period == 0) return;
-    vclk += pit_divisor(pit_period);
+    vclk += divisor;
     vtime = vclk * 1000000u / PIT_HZ;
     ticks++;
     digi_ticks();
     audio_render_to(vtime);
+}
+
+/* The timers' DDA, at one PIT tick of pit_period */
+static void dda(void)
+{
+    int i;
     for (i = 0; i < 16; i++) {
         if (tm[i].state != 2) continue;
         tm[i].accum += pit_period;
@@ -226,9 +253,52 @@ static void api_timer(void)
     }
 }
 
+/* API_timer: one PIT tick. Timer 16 is the BIOS's, which the port keeps in pit.c. */
+static void api_timer(void)
+{
+    if (pit_period == 0xFFFFFFFFu || pit_period == 0) return;
+#ifndef AIL_GAME_PIT
+    hw_tick(pit_divisor(pit_period));
+#endif
+    dda();
+}
+
+#ifdef AIL_GAME_PIT
+/* the game's kernel: the timers' tick (AIL16's API_timer). A tick that comes while one runs (a
+   callback that waits for the game's clock) is dropped, as AIL16's timer_busy dropped it. */
+void API_timer(void)
+{
+    static int busy;
+    lock();
+    if (!busy) {
+        busy = 1;
+        api_timer();
+        busy = 0;
+    }
+    unlock();
+}
+#endif
+
+/* the PIT thread: a tick of the PIT the game programmed (sys/pit.c), the hardware's time when the
+   game owns the PIT; under replay the replayed clock gives it instead */
+void ail_pit_tick(uint32_t divisor)
+{
+#ifdef AIL_GAME_PIT
+    if (slaved) return;
+    lock();
+    hw_tick(divisor);
+    unlock();
+#else
+    (void)divisor;                      /* AIL's own PIT, ail_pit_advance, is the hardware's */
+#endif
+}
+
 /* the timer thread, in real time: ns of host time have passed since its last call */
 void ail_pit_advance(uint64_t ns)
 {
+#ifdef AIL_GAME_PIT
+    (void)ns;                           /* the game's PIT, ail_pit_tick, is the hardware's */
+#else
     static uint64_t due;
     if (slaved) return;
     lock();
@@ -239,6 +309,7 @@ void ail_pit_advance(uint64_t ns)
     }
     if (pit_period == 0xFFFFFFFFu) due = 0;
     unlock();
+#endif
 }
 
 /* under replay: the game read the clock as t. A tick of the clock is a run of cllbck_tst,
@@ -250,7 +321,9 @@ void port_clock_read(uint32_t t)
 {
     static int started;
     static uint32_t last;
+#ifndef AIL_GAME_PIT
     static uint64_t target, done;
+#endif
     if (!slaved) return;
     lock();
     if (!started || t < last) {
@@ -259,6 +332,10 @@ void port_clock_read(uint32_t t)
         unlock();
         return;
     }
+#ifdef AIL_GAME_PIT
+    /* the game's clock counts the PIT's ticks: one tick of the divisor it has now for each */
+    for (; last != t; last++) hw_tick(pit_ch0_divisor());
+#else
     target += (uint64_t)(t - last) * CLOCK_PERIOD;
     last = t;
     while (pit_period != 0xFFFFFFFFu && pit_period && done + pit_period <= target) {
@@ -266,6 +343,7 @@ void port_clock_read(uint32_t t)
         api_timer();
     }
     if (pit_period == 0xFFFFFFFFu) done = target;
+#endif
     unlock();
 }
 
@@ -359,12 +437,16 @@ int AIL_register_timer(void (*fn)(void))
         r = i;
         if (++ntimers == 1) {           /* the first: the tables, and the BIOS at 54925 us */
             init_DDA_arrays();
+#ifdef AIL_GAME_PIT
+            hook_timer_process();
+#else
             tm[16].fn = 0;
             tm[16].drv = -1;
             tm[16].state = 1;
             tm[16].period = 54925;
             program_timers();
             tm[16].state = 2;
+#endif
         }
         tm[i].state = 1;
         tm[i].fn = fn;
@@ -381,7 +463,11 @@ void AIL_release_timer_handle(int h)
     lock();
     if (h >= 0 && h < 16 && tm[h].state) {
         tm[h].state = 0;
+#ifdef AIL_GAME_PIT
+        if (--ntimers == 0) unhook_timer_process();
+#else
         --ntimers;
+#endif
     }
     unlock();
 }

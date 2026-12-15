@@ -785,6 +785,7 @@ void port_outb(unsigned port, uint8_t v)
 {
     if (port >= 0x3C0 && port <= 0x3DF) { vga_outb(port, v); return; }
     if (pic_port(port)) { pic_outb(port, v); return; }
+    if (pit_port(port)) { pit_outb(port, v); return; }
     port_log("out %03Xh, %02Xh ignored\n", port, v);
 }
 
@@ -792,6 +793,7 @@ uint8_t port_inb(unsigned port)
 {
     if (port >= 0x3C0 && port <= 0x3DF) return vga_inb(port);
     if (pic_port(port)) return pic_inb(port);
+    if (pit_port(port)) return pit_inb(port);
     port_log("in %03Xh ignored\n", port);
     return 0xFF;
 }
