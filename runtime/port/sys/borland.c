@@ -711,6 +711,25 @@ int intdosx(union REGS *in, union REGS *out, struct SREGS *s)
         else out->x.ax = (unsigned short)r;
         return out->x.ax;
     }
+    switch (ah) {
+    case 0x3E:                          /* close a handle: 6, an invalid one */
+        if (bc_close(in->x.bx) < 0) { out->x.cflag = 1; out->x.ax = 6; }
+        return out->x.ax;
+    case 0x58:                          /* the allocation strategy (AL 0 get, 1 set): first fit, and any is taken */
+        if ((in->x.ax & 0xFF) == 0) out->x.ax = 0;
+        return out->x.ax;
+    case 0x67:                          /* the handle table's size: the host's is large enough */
+        return out->x.ax;
+    case 0x68:                          /* commit a file: the host's writes are made at once */
+#ifdef PORT_WRITE_BEHIND
+        if (wb_flush(in->x.bx) < 0) { out->x.cflag = 1; out->x.ax = 5; }
+#endif
+        return out->x.ax;
+    case 0x5C:                          /* lock and unlock a region: one program, nothing to share with */
+        return out->x.ax;
+    default:
+        break;
+    }
     port_log("intdosx: DOS function %02Xh not emulated\n", ah);
     out->x.cflag = 1;
     out->x.ax = 1;
@@ -723,13 +742,24 @@ int intdos(union REGS *in, union REGS *out)
     return intdosx(in, out, &s);
 }
 
-/* int86: int 21h through intdos; int 1, 2 (the NMI), 3 and 4 return at once, as DOS's default
-   handler for them, an iret, does (UW1: MISCUTIL.C's dbg_break raises int 2); anything else is
-   logged and returns with the registers as they were */
+/* int 10h function 0Eh, the BIOS's teletype: the character goes to the standard output, where
+   the program's other console text goes (Ultima 8's file errors) */
+static int bios_teletype(unsigned ax)
+{
+    if (ax >> 8 != 0x0E) return 0;
+    fputc(ax & 0xFF, stdout);
+    if ((ax & 0xFF) == '\n') fflush(stdout);
+    return 1;
+}
+
+/* int86: int 21h through intdos; int 10h's teletype; int 1, 2 (the NMI), 3 and 4 return at
+   once, as DOS's default handler for them, an iret, does (UW1: MISCUTIL.C's dbg_break raises
+   int 2); anything else is logged and returns with the registers as they were */
 int int86(int n, union REGS *in, union REGS *out)
 {
     if (n == 0x21) return intdos(in, out);
     *out = *in;
+    if (n == 0x10 && bios_teletype(in->x.ax)) return out->x.ax;
     if (n < 1 || n > 4) port_log("int86(%02Xh) not emulated (AX %04X)\n", n, in->x.ax);
     return out->x.ax;
 }
@@ -759,9 +789,24 @@ void nosound(void)
     audio_speaker(0, ail_now_us());
 }
 
+/* geninterrupt: int 16h, the BIOS's keyboard (sys/bioskbd.c); int 21h through intdosx, from the
+   register stand-ins and back, the carry in _FLAGS; int 10h's teletype; anything else is logged */
 void bc_geninterrupt(int n)
 {
     if (n == 0x16 && bios_int16(&port_ax.x, port_cx.x, &port_flags)) return;
+    if (n == 0x21) {
+        union REGS in, out;
+        struct SREGS s;
+        memset(&in, 0, sizeof in);
+        in.x.ax = port_ax.x; in.x.bx = port_bx.x; in.x.cx = port_cx.x; in.x.dx = port_dx.x;
+        in.x.si = port_si; in.x.di = port_di;
+        s.es = port_es; s.cs = port_cs; s.ss = port_ss; s.ds = port_ds;
+        intdosx(&in, &out, &s);
+        port_ax.x = out.x.ax; port_bx.x = out.x.bx; port_cx.x = out.x.cx; port_dx.x = out.x.dx;
+        port_flags = (uint16_t)((port_flags & ~1u) | (out.x.cflag ? 1u : 0u));
+        return;
+    }
+    if (n == 0x10 && bios_teletype(port_ax.x)) return;
     port_log("geninterrupt(%02Xh) not emulated (AX %04X)\n", n, port_ax.x);
 }
 
@@ -828,8 +873,8 @@ static int wild(const char *pat, const char *name)
     const char *d;
     int i;
     #define SPLIT(s, n, e) do { d = strchr(s, '.'); \
-        for (i = 0; i < 8 && s[i] && s + i != d; i++) n[i] = (char)toupper((unsigned char)s[i]); n[i] = 0; \
-        e[0] = 0; if (d) { for (i = 0; i < 3 && d[1 + i]; i++) e[i] = (char)toupper((unsigned char)d[1 + i]); e[i] = 0; } } while (0)
+        for (i = 0; i < 8 && s[i] && s + i != d; i++) { n[i] = (char)toupper((unsigned char)s[i]); } n[i] = 0; \
+        e[0] = 0; if (d) { for (i = 0; i < 3 && d[1 + i]; i++) { e[i] = (char)toupper((unsigned char)d[1 + i]); } e[i] = 0; } } while (0)
     SPLIT(pat, pn, pe);
     SPLIT(name, nn, ne);
     for (i = 0; i < 8; i++) {
