@@ -59,6 +59,13 @@ jobs:
               runtime/tests/pic_test.c runtime/port/sys/pic.c -lpthread -o "$RUNNER_TEMP/pic"
             "$RUNNER_TEMP/pic"
           done
+      - name: The BIOS's keyboard, on the host
+        run: |
+          for cc in "gcc" "clang" "gcc -fsanitize=address,undefined"; do
+            $cc -std=gnu11 -Wall -Wextra -Werror -I runtime/tests -I runtime/port -I runtime/port/platform -I runtime/port/include \
+              runtime/tests/bioskbd_test.c runtime/port/sys/bioskbd.c -o "$RUNNER_TEMP/bioskbd"
+            "$RUNNER_TEMP/bioskbd"
+          done
       - name: The PIT's channel 0, on the host
         run: |
           for cc in "gcc" "clang" "gcc -fsanitize=address,undefined"; do

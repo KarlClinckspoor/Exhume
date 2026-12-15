@@ -761,6 +761,7 @@ void nosound(void)
 
 void bc_geninterrupt(int n)
 {
+    if (n == 0x16 && bios_int16(&port_ax.x, port_cx.x, &port_flags)) return;
     port_log("geninterrupt(%02Xh) not emulated (AX %04X)\n", n, port_ax.x);
 }
 

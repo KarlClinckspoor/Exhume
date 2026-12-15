@@ -1,4 +1,4 @@
-/* bios.h for the port: Borland's BIOS calls. Not included by any game source today. */
+/* bios.h for the port: Borland's BIOS calls. bioskey is int 16h (sys/bioskbd.c). */
 #ifndef EXHUME_PORT_BIOS_H
 #define EXHUME_PORT_BIOS_H
 int bioskey(int cmd);

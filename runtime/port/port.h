@@ -198,6 +198,13 @@ void port_pace_frame(const volatile uint32_t *clock);
 void kbd_byte(uint8_t scancode);
 void kbd_tick_ms(uint32_t ms);                 /* the typematic repeat, from the PIT thread */
 
+/* The BIOS's keyboard (sys/bioskbd.c), for a program that reads its keys through int 16h: the
+   project's kbd_byte and kbd_tick_ms pass on to it. bios_int16 takes AH's function in *ax and CX,
+   and gives AX and ZF (bit 6 of *flags); 0 for a function it does not have. */
+void bios_kbd_byte(uint8_t scancode);
+void bios_kbd_tick_ms(uint32_t ms);
+int bios_int16(uint16_t *ax, uint16_t cx, uint16_t *flags);
+
 /* The mouse driver (sys/mousedrv.c): int 33h's state, fed by pointer events. */
 struct PlatPointer;
 void mouse_event(const struct PlatPointer *ev);

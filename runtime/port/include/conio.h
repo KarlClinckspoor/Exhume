@@ -1,5 +1,5 @@
-/* conio.h for the port: Borland's console I/O. Not included by any game source today; here so
-   that a source that adds it compiles in both builds. */
+/* conio.h for the port: Borland's console I/O. kbhit and getch read the BIOS's keyboard
+   (sys/bioskbd.c). */
 #ifndef EXHUME_PORT_CONIO_H
 #define EXHUME_PORT_CONIO_H
 int kbhit(void);
