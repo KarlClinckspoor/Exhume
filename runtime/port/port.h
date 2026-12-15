@@ -166,6 +166,15 @@ uint8_t vga_reg_crtc(int i);
 void port_outb(unsigned port, uint8_t v);
 uint8_t port_inb(unsigned port);
 
+/* The 8259 PICs (sys/pic.c): ports 20h, 21h, A0h and A1h, the masks the program sets, and an
+   IRQ from the port's hardware run through them: pic_raise runs the IRQ's handler at once, or
+   holds the request while the line is masked and runs it when the program unmasks it. */
+int pic_port(unsigned port);
+void pic_outb(unsigned port, uint8_t v);
+uint8_t pic_inb(unsigned port);
+void pic_handler(int irq, void (*fn)(void));
+void pic_raise(int irq);
+
 /* The PIT (sys/pit.c): the port's timer thread gives AIL's timers (sound/ail.c) the time
    that passes, and runs the BIOS tick at 18.2 Hz and the keyboard's typematic repeat. */
 void pit_start(void);

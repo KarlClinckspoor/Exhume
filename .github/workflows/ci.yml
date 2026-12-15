@@ -52,6 +52,13 @@ jobs:
               runtime/tests/pharlap_test.c runtime/pharlap/[a-z]*.c -lpthread -o "$RUNNER_TEMP/pharlap"
             ASAN_OPTIONS=detect_stack_use_after_return=0 "$RUNNER_TEMP/pharlap"
           done
+      - name: The 8259 PICs, on the host
+        run: |
+          for cc in "gcc" "clang" "gcc -fsanitize=address,undefined" "clang -fsanitize=thread"; do
+            $cc -std=gnu11 -Wall -Wextra -Werror -I runtime/tests -I runtime/port \
+              runtime/tests/pic_test.c runtime/port/sys/pic.c -lpthread -o "$RUNNER_TEMP/pic"
+            "$RUNNER_TEMP/pic"
+          done
       - name: Every tool compiles
         run: python3 -m py_compile tools/*.py examples/uw2/*.py
       - name: actionlint
