@@ -295,10 +295,12 @@ static void scan(uint8_t *pix, int *w, int *h, uint8_t rgb6[768], int latched)
     *h = rows > 480 ? 480 : rows;
     if (mode != 0x13) { memset(pix, 0, (size_t)*w * (size_t)*h); return; }
     if (seq[4] & 8) {           /* chained: mode 13h as the BIOS set it */
+        /* the doubleword address counter reads the four planes at its address times 4, where a
+           CPU write to that offset went (vga_write): pixel a is plane a & 3 at a & FFFCh */
         for (y = 0; y < *h; y++)
             for (x = 0; x < 320; x++) {
-                unsigned a = (start * 4 + (unsigned)y * pitch * 4 + (unsigned)x) & 0x3FFFF;
-                pix[y * 320 + x] = mem[a & 3][(a >> 2) & 0xFFFC];
+                unsigned a = (start * 4 + (unsigned)y * pitch * 4 + (unsigned)x) & 0xFFFF;
+                pix[y * 320 + x] = mem[a & 3][a & 0xFFFC];
             }
         return;
     }
