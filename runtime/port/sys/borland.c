@@ -333,6 +333,17 @@ long filelength(int fd)
     return fstat(fd, &st) ? -1L : (long)st.st_size;
 }
 
+/* chsize: the file made size bytes long, cut, or grown with zeros (Borland's io.h). A file still read
+   from the data root is copied into the home directory first, as at a write. */
+int chsize(int fd, long size)
+{
+    if (WB_FLUSH(fd) || cow_write(fd) || size < 0) return -1;
+    if (ftruncate(fd, (off_t)size)) return -1;
+    if (fd >= 0 && fd < MAXFD) fd_eof[fd] = 0;
+    changed();
+    return 0;
+}
+
 long tell(int fd) { if (WB_FLUSH(fd)) return -1L; return (long)lseek(fd, 0, SEEK_CUR); }
 
 int eof(int fd)

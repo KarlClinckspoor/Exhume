@@ -8,6 +8,7 @@
 #include_next <io.h>
 #endif
 long filelength(int fd);
+int chsize(int fd, long size);
 long tell(int fd);
 int eof(int fd);
 int setmode(int fd, int mode);
