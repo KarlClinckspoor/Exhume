@@ -3,7 +3,8 @@
       runtime/tests/vga_test.c runtime/port/gfx/vga.c -o /tmp/vga && /tmp/vga
    In chained mode a byte written at A000:off is read back there and is the scan-out's pixel off
    (row off / 320, column off % 320), and the display start moves the picture by 4 pixels a
-   unit. */
+   unit; with a linear window (vga_linear_window) the same holds of the window's memory, which
+   the game may also write directly. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,7 @@ static int differ(unsigned shift)
 
 int main(void)
 {
+    static uint8_t window[0x10000];
     unsigned off;
     int bad;
     vga_set_mode(0x13);
@@ -47,6 +49,15 @@ int main(void)
     vga_outw(0x3D4, 0x0C | (0 << 8));       /* display start 10 (40 pixels in) */
     vga_outw(0x3D4, 0x0D | (10 << 8));
     CHECK(differ(40) == 0);
+    vga_outw(0x3D4, 0x0D | (0 << 8));
+
+    vga_linear_window(window);
+    for (off = 0; off < 0x10000; off++) window[off] = value(off + 1);
+    CHECK(differ(1) == 0);
+    vga_write(5, 0xEE);
+    CHECK(window[5] == 0xEE && vga_read(5) == 0xEE);
+    vga_linear_window(0);
+    CHECK(differ(0) == 0);
 
     printf("vga: %d of %d checks pass\n", checks - fails, checks);
     return fails != 0;
