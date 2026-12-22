@@ -752,14 +752,16 @@ static int bios_teletype(unsigned ax)
     return 1;
 }
 
-/* int86: int 21h through intdos; int 10h's teletype; int 1, 2 (the NMI), 3 and 4 return at
+/* int86: int 21h through intdos; int 10h's teletype and the VGA
+   BIOS (gfx/vgabios.c); int 1, 2 (the NMI), 3 and 4 return at
    once, as DOS's default handler for them, an iret, does (UW1: MISCUTIL.C's dbg_break raises
    int 2); anything else is logged and returns with the registers as they were */
 int int86(int n, union REGS *in, union REGS *out)
 {
     if (n == 0x21) return intdos(in, out);
     *out = *in;
-    if (n == 0x10 && bios_teletype(in->x.ax)) return out->x.ax;
+    if (n == 0x10 && (bios_teletype(in->x.ax)
+        || bios_int10(&out->x.ax, &out->x.bx, &out->x.cx, &out->x.dx, 0, 0))) return out->x.ax;
     if (n < 1 || n > 4) port_log("int86(%02Xh) not emulated (AX %04X)\n", n, in->x.ax);
     return out->x.ax;
 }
@@ -790,7 +792,9 @@ void nosound(void)
 }
 
 /* geninterrupt: int 16h, the BIOS's keyboard (sys/bioskbd.c); int 21h through intdosx, from the
-   register stand-ins and back, the carry in _FLAGS; int 10h's teletype; anything else is logged */
+   register stand-ins and back, the carry in _FLAGS; int 10h's teletype and
+   the VGA BIOS (gfx/vgabios.c); int 33h, the project's mouse driver (port.h); anything else is
+   logged */
 void bc_geninterrupt(int n)
 {
     if (n == 0x16 && bios_int16(&port_ax.x, port_cx.x, &port_flags)) return;
@@ -806,7 +810,9 @@ void bc_geninterrupt(int n)
         port_flags = (uint16_t)((port_flags & ~1u) | (out.x.cflag ? 1u : 0u));
         return;
     }
-    if (n == 0x10 && bios_teletype(port_ax.x)) return;
+    if (n == 0x10 && (bios_teletype(port_ax.x)
+        || bios_int10(&port_ax.x, &port_bx.x, &port_cx.x, &port_dx.x, &port_es, &port_bp))) return;
+    if (n == 0x33 && mouse_int33(&port_ax.x, &port_bx.x, &port_cx.x, &port_dx.x)) return;
     port_log("geninterrupt(%02Xh) not emulated (AX %04X)\n", n, port_ax.x);
 }
 

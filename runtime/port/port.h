@@ -152,16 +152,33 @@ uint8_t vga_inb(unsigned port);
 void vga_outw(unsigned port, uint16_t v);
 void vga_write(uint16_t off, uint8_t v);       /* a CPU write to A000:off */
 uint8_t vga_read(uint16_t off);                /* a CPU read of A000:off (loads the latches) */
-void vga_set_mode(int mode);                   /* int 10h, AH = 0 */
+void vga_set_mode(int mode);                   /* int 10h, AH = 0; bit 7 keeps the memory */
 void vga_scanout(uint8_t *pixels, int *w, int *h, uint8_t rgb6[768]);
 void vga_scanout_now(uint8_t *pixels, int *w, int *h, uint8_t rgb6[768]);
 void vga_get_dac(uint8_t rgb6[768]);
 const uint8_t *vga_plane(int p);               /* for the state dump */
 void vga_window_init(void);                    /* A000:0000 in the paragraph map */
 void vga_linear_window(uint8_t *p);            /* chained mode's memory is the 64 KB at p (an extender's A0000h), or 0 */
+/* Text mode, for a game that gives the 32 KB at p as its B8000h; without it text mode is black. */
+void vga_text_window(uint8_t *p);
+int vga_has_text(void);
+int vga_text_rows(void);                       /* 0 outside text mode */
+int vga_text_height(void);
+void vga_text_set_height(int h);
+void vga_load_font(int block, const uint8_t *f, int height);
+void vga_text_cursor(int pos, int first, int last);
+void vga_text_pointer(int cell, uint16_t and_mask, uint16_t xor_mask);  /* the mouse's; cell -1 hides it */
 int vga_in_window(const volatile void *p);     /* p points into it */
 void port_vga_store(volatile void *p, unsigned char v);
 uint8_t vga_reg_crtc(int i);
+
+/* The VGA BIOS, int 10h (gfx/vgabios.c). es and bp may be 0; it returns 0 for a call it does not
+   do. vgabios_set_mode and vgabios_mode are functions 00h and 0Fh for a project's own code. */
+#define VGABIOS_FONTS (256 * (8 + 14 + 16))
+int bios_int10(uint16_t *ax, uint16_t *bx, uint16_t *cx, uint16_t *dx, uint16_t *es, uint16_t *bp);
+void vgabios_set_mode(int al);
+int vgabios_mode(void);
+void vgabios_set_fonts(const uint8_t *all);    /* VGABIOS_FONTS bytes: 8x8, 8x14, 8x16 */
 
 /* Ports other than the VGA's (sys/borland.c dispatches outportb and inportb). */
 void port_outb(unsigned port, uint8_t v);

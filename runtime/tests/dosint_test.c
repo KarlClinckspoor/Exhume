@@ -6,7 +6,8 @@
    _FLAGS: close (3Eh) closes a handle and refuses one that is not open, the allocation strategy
    (58h), the handle table's size (67h), commit (68h) and record locking (5Ch) succeed, and a
    function not emulated sets the carry with AX 1, as DOS's "invalid function". Int 10h's teletype
-   (AH 0Eh) writes its character to the standard output, from geninterrupt and int86 alike. */
+   (AH 0Eh) writes its character to the standard output, from geninterrupt and int86 alike; its other
+   functions go to the VGA BIOS (bios_int10) and int 33h to the project's mouse driver. */
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -70,6 +71,22 @@ static int dos(uint16_t ax, uint16_t bx)
     return port_flags & 1;
 }
 
+
+/* the VGA BIOS and the project's mouse driver: the registers go in and come back */
+int bios_int10(uint16_t *ax, uint16_t *bx, uint16_t *cx, uint16_t *dx, uint16_t *es, uint16_t *bp)
+{
+    (void)bx; (void)cx; (void)dx; (void)bp;
+    if (*ax != 0x1130) return 0;
+    *ax = es ? 0x1234 : 0x4321;
+    return 1;
+}
+int mouse_int33(uint16_t *ax, uint16_t *bx, uint16_t *cx, uint16_t *dx)
+{
+    (void)bx; (void)dx;
+    *cx = (uint16_t)(*ax + 1);
+    return 1;
+}
+
 int main(void)
 {
     char path[128], text[16];
@@ -113,6 +130,15 @@ int main(void)
     memset(text, 0, sizeof text);
     CHECK(f && fread(text, 1, sizeof text - 1, f) == 2 && !strcmp(text, "AB"));
     if (f) fclose(f);
+    port_ax.x = 0x1130;
+    bc_geninterrupt(0x10);
+    CHECK(port_ax.x == 0x1234);
+    in.x.ax = 0x1130;
+    CHECK(int86(0x10, &in, &out) == 0x4321);
+    port_ax.x = 3;
+    bc_geninterrupt(0x33);
+    CHECK(port_cx.x == 4);
+
     snprintf(path, sizeof path, "rm -rf %s", root);
     if (system(path)) return 1;
 

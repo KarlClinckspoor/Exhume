@@ -27,20 +27,104 @@ static uint8_t dac[768];
 static uint8_t dac_windex, dac_wsub, dac_rindex, dac_rsub;
 static int mode = 3;
 
+/* Text mode (vga_text_window). Its memory is planes 0 and 1, the character at each even address of
+   B800h and its colours at the odd one after it, and plane 2 holds the characters' shapes, 32
+   bytes each. The game writes B800h as plain memory, so the bytes live in the window while the
+   mode lasts, and in the planes (or the linear window, in mode 13h) otherwise. */
+static uint8_t *text_win;
+static _Atomic int in_text;
+#define TEXT_SIZE 0x8000u
+
+void vga_text_window(uint8_t *p) { text_win = p; }
+int vga_has_text(void) { return text_win != 0; }
+
+/* what mode 13h's linear window or the text window holds, into the planes */
+static void to_planes(void)
+{
+    unsigned a;
+    if (atomic_load(&in_text))
+        for (a = 0; a < TEXT_SIZE; a++) mem[a & 1][a & ~1u] = text_win[a];
+    else if (mode == 0x13 && linear && (seq[4] & 8))
+        for (a = 0; a < 0x10000; a++) mem[a & 3][a & ~3u] = linear[a];
+}
+
+static void set_text(int keep)
+{
+    static const uint8_t pal[16] = {0, 1, 2, 3, 4, 5, 0x14, 7, 0x38, 0x39, 0x3A, 0x3B, 0x3C, 0x3D, 0x3E, 0x3F};
+    unsigned i;
+    to_planes();
+    seq[2] = 0x03; seq[4] = 0x02;
+    memset(gc, 0, sizeof gc);
+    gc[5] = 0x10; gc[6] = 0x0E; gc[8] = 0xFF;
+    memset(crtc, 0, sizeof crtc);
+    crtc[0x01] = 0x4F; crtc[0x07] = 0x1F; crtc[0x09] = 0x4F; crtc[0x12] = 0x8F;
+    crtc[0x13] = 0x28; crtc[0x14] = 0x1F; crtc[0x17] = 0xA3; crtc[0x18] = 0xFF;
+    memcpy(attr, pal, sizeof pal);
+    attr[0x10] = 0x0C; attr[0x13] = 0;
+    /* the BIOS's 64 colours, two bits a component; the rest of the DAC stays */
+    for (i = 0; i < 64; i++) {
+        dac[i * 3] = (uint8_t)((i >> 2 & 1) * 0x2A + (i >> 5 & 1) * 0x15);
+        dac[i * 3 + 1] = (uint8_t)((i >> 1 & 1) * 0x2A + (i >> 4 & 1) * 0x15);
+        dac[i * 3 + 2] = (uint8_t)((i & 1) * 0x2A + (i >> 3 & 1) * 0x15);
+    }
+    for (i = 0; i < TEXT_SIZE; i++) text_win[i] = keep ? mem[i & 1][i & ~1u] : i & 1 ? 0x07 : ' ';
+    if (linear) memset(linear, 0xFF, 0x10000);  /* A000h answers nothing in text mode */
+    atomic_store(&in_text, 1);
+}
+
+/* m is int 10h's AL: bit 7 keeps the memory */
 void vga_set_mode(int m)
 {
-    int i;
+    int i, keep = m & 0x80;
+    m &= 0x7F;
+    if (text_win && m <= 3) {
+        set_text(keep);
+        mode = m;
+        return;
+    }
+    if (m != 0x13) { mode = m; return; }
+    if (keep) to_planes();
+    atomic_store(&in_text, 0);
     mode = m;
-    if (m != 0x13) return;
     seq[2] = 0x0F; seq[4] = 0x0E;
     memset(gc, 0, sizeof gc);
     gc[5] = 0x40; gc[6] = 0x05; gc[7] = 0x0F; gc[8] = 0xFF;
     memset(crtc, 0, sizeof crtc);
     crtc[0x01] = 0x4F; crtc[0x07] = 0x1F; crtc[0x09] = 0x41; crtc[0x12] = 0x8F;
     crtc[0x13] = 0x28; crtc[0x14] = 0x40; crtc[0x17] = 0xA3; crtc[0x18] = 0xFF;
+    if (text_win) for (i = 0; i < 16; i++) attr[i] = (uint8_t)i;
     attr[0x10] = 0x41; attr[0x13] = 0;
     /* the BIOS clears the screen; its default palette is not reproduced */
-    for (i = 0; i < 4; i++) memset(mem[i], 0, sizeof mem[i]);
+    if (!keep) for (i = 0; i < 4; i++) memset(mem[i], 0, sizeof mem[i]);
+    if (linear) for (i = 0; i < 0x10000; i++) linear[i] = mem[i & 3][i & ~3];
+}
+
+/* The text mode's parts that the BIOS sets (gfx/vgabios.c): a font of 256 characters into a block
+   of plane 2, the characters' height, the cursor (the character it is at, its first and last
+   line; bit 5 of the first hides it). */
+void vga_load_font(int block, const uint8_t *f, int height)
+{
+    unsigned base = (unsigned)((block & 3) << 14 | (block & 4) << 11);
+    int c;
+    for (c = 0; c < 256; c++) memcpy(mem[2] + base + c * 32, f + c * height, (size_t)height);
+}
+
+int vga_text_height(void) { return (crtc[9] & 0x1F) + 1; }
+int vga_text_rows(void) { return atomic_load(&in_text) ? 400 / vga_text_height() : 0; }
+void vga_text_set_height(int h) { crtc[9] = (uint8_t)((crtc[9] & 0xE0) | (h - 1)); }
+
+void vga_text_cursor(int pos, int first, int last)
+{
+    crtc[0x0A] = (uint8_t)first; crtc[0x0B] = (uint8_t)last;
+    crtc[0x0E] = (uint8_t)(pos >> 8); crtc[0x0F] = (uint8_t)pos;
+}
+
+/* The mouse driver's text pointer: the cell it is on, or -1, and the masks its character and
+   colours go through. The driver changes video memory; here it goes on the picture alone. */
+static _Atomic uint64_t text_pointer = ~(uint64_t)0;
+void vga_text_pointer(int cell, uint16_t and, uint16_t xor)
+{
+    atomic_store(&text_pointer, cell < 0 ? ~(uint64_t)0 : (uint64_t)cell << 32 | (uint32_t)and << 16 | xor);
 }
 
 extern int16_t rp_request;              /* runtime/replay/replay.c: 2 when replaying */
@@ -296,7 +380,41 @@ uint8_t vga_reg_crtc(int i)
    (maximum scan line 1, mode 13h and the game's mode 0) or 400 when once (mode 1). Each row
    starts at the display start plus the offset register's words, the pixel panning shifts it,
    and at the line compare the address starts again from 0 (the split screen). Text mode shows
-   black. */
+   black, unless the game has a text window (scan_text). */
+
+/* Text: 80 characters across, each 8 pixels (the ninth column of a real one's 9 is left out), so
+   640 by 400. A colour's bit 7 blinks the character and the cursor blinks twice as fast, by the
+   host's clock; a replay's picture, and one taken on the game's thread, has neither off. */
+static void scan_text(uint8_t *pix, int *w, int *h, int latched)
+{
+    int height = vga_text_height(), rows = 400 / height, x, y, r, b;
+    unsigned start = (unsigned)crtc[0x0C] << 8 | crtc[0x0D], cur = (unsigned)crtc[0x0E] << 8 | crtc[0x0F];
+    uint64_t ptr = atomic_load(&text_pointer), frame = 0;
+    if (latched && rp_request != 2) frame = plat_counter() * 70 / plat_counter_hz();
+    *w = 640;
+    *h = 400;
+    memset(pix, attr[0], 640 * 400);
+    for (y = 0; y < rows; y++)
+        for (x = 0; x < 80; x++) {
+            unsigned cell = start + (unsigned)(y * 80 + x), a = cell * 2 & (TEXT_SIZE - 1);
+            unsigned v = text_win[a] | (unsigned)text_win[a + 1] << 8;
+            const uint8_t *glyph;
+            uint8_t fg, bg;
+            if (ptr != ~(uint64_t)0 && ptr >> 32 == (unsigned)(y * 80 + x))
+                v = (v & (unsigned)(ptr >> 16 & 0xFFFF)) ^ (unsigned)(ptr & 0xFFFF);
+            glyph = mem[2] + (v & 0xFF) * 32;
+            fg = attr[v >> 8 & 15];
+            bg = attr[v >> 12 & (attr[0x10] & 8 ? 7 : 15)];
+            if ((attr[0x10] & 8) && (v & 0x8000) && (frame & 16)) fg = bg;
+            for (r = 0; r < height; r++) {
+                uint8_t bits = glyph[r], *p = pix + (y * height + r) * 640 + x * 8;
+                if (cell == cur && !(crtc[0x0A] & 0x20) && r >= (crtc[0x0A] & 0x1F) && r <= (crtc[0x0B] & 0x1F)
+                    && !(frame & 8)) bits = 0xFF;
+                for (b = 0; b < 8; b++) p[b] = bits & 0x80 >> b ? fg : bg;
+            }
+        }
+}
+
 static void scan(uint8_t *pix, int *w, int *h, uint8_t rgb6[768], int latched)
 {
     int msl = (crtc[9] & 0x1F) + 1, rows = 400 / msl, y, x;
@@ -307,6 +425,7 @@ static void scan(uint8_t *pix, int *w, int *h, uint8_t rgb6[768], int latched)
     if (latched && rp_request != 2) latch_read(&start, &pel);
     pan = (pel & 7) >> 1;
     memcpy(rgb6, dac, sizeof dac);
+    if (atomic_load(&in_text)) { scan_text(pix, w, h, latched); return; }
     *w = 320;
     *h = rows > 480 ? 480 : rows;
     if (mode != 0x13) { memset(pix, 0, (size_t)*w * (size_t)*h); return; }
