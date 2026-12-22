@@ -644,7 +644,10 @@ void xmidi_init_driver(Xmidi *x)
         x->global_pitch_l[di] = DEF_PITCH_L;
         x->global_pitch_h[di] = DEF_PITCH_H;
         send(x, 0xE0 | di, DEF_PITCH_L, DEF_PITCH_H);
-        c = prg_default[di - (s->min_true_chan - 1)];
+        /* the table stops at channel 10. A driver built to receive more (Origin's FM one for Ultima
+           VIII, to 15) reads its own code after it; here those channels have no program yet */
+        i = di - (s->min_true_chan - 1);
+        c = i < (int)(sizeof prg_default / sizeof prg_default[0]) ? prg_default[i] : -1;
         if (c == -1) continue;
         x->global_program[di] = (uint8_t)c;
         send(x, 0xC0 | di, (unsigned)c, 0);
