@@ -73,6 +73,13 @@ jobs:
               runtime/tests/pit_test.c runtime/port/sys/pit.c runtime/port/sys/pic.c -lpthread -o "$RUNNER_TEMP/pit"
             "$RUNNER_TEMP/pit"
           done
+      - name: The link to an editor, on the host
+        run: |
+          for cc in "gcc" "clang" "gcc -fsanitize=address,undefined"; do
+            $cc -std=gnu11 -Wall -Wextra -Werror -I runtime/tests -I runtime/port \
+              runtime/tests/link_test.c runtime/port/sys/link.c -lpthread -o "$RUNNER_TEMP/link"
+            "$RUNNER_TEMP/link"
+          done
       - name: The VGA's mode 13h and text mode, on the host
         run: |
           for cc in "gcc" "clang" "gcc -fsanitize=address,undefined"; do
