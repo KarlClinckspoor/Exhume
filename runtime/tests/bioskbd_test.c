@@ -143,6 +143,33 @@ int main(void)
     bios_kbd_tick_ms(1000);
     CHECK(empty());
 
+    /* Alt with Esc, Enter, Backspace, punctuation and the keypad's signs: 10h and 11h only */
+    {
+        static const uint8_t alt[] = {0x01, 0x0E, 0x1A, 0x1B, 0x1C, 0x27, 0x28, 0x29, 0x2B, 0x33, 0x34, 0x35, 0x37, 0x4A, 0x4E};
+        for (i = 0; i < (int)sizeof alt; i++) {
+            down(0x38); press(alt[i]); up(0x38);
+            CHECK(int16(0x11) == alt[i] << 8);
+            CHECK(int16(0x01) == -1);           /* dropped */
+            CHECK(empty());
+        }
+    }
+
+    /* no repeat between a grey key's two bytes: the held letter repeats after them */
+    down(0x1E);
+    CHECK(int16(0x00) == 0x1E61);
+    bios_kbd_byte(0xE0);
+    bios_kbd_tick_ms(500);
+    CHECK(empty());
+    down(0x48);
+    CHECK(int16(0x10) == 0x48E0);
+    CHECK(empty());
+    bios_kbd_byte(0xE0);
+    bios_kbd_tick_ms(1000);
+    up(0x48);
+    bios_kbd_tick_ms(1000);
+    CHECK(empty());                             /* and the grey key was let go */
+    up(0x1E);
+
     /* Borland's: bioskey, kbhit, getch (an extended key as 0, then its scan code) */
     CHECK(bioskey(1) == 0 && !kbhit());
     press(0x3B);

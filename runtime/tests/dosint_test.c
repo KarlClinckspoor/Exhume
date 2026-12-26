@@ -7,7 +7,8 @@
    (58h), the handle table's size (67h), commit (68h) and record locking (5Ch) succeed, and a
    function not emulated sets the carry with AX 1, as DOS's "invalid function". Int 10h's teletype
    (AH 0Eh) writes its character to the standard output, from geninterrupt and int86 alike; its other
-   functions go to the VGA BIOS (bios_int10) and int 33h to the project's mouse driver. */
+   functions go to the VGA BIOS (bios_int10) and int 33h to the project's mouse driver. findfirst
+   gives only names of DOS's 8 and 3 characters. */
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -15,6 +16,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "port.h"
+#include <dir.h>
 #include "plat.h"
 
 static int fails, checks;
@@ -39,7 +41,14 @@ int plat_resolve(const char *dospath, int mode, char *out, size_t outsz)
 const char *plat_home(void) { return root; }
 int plat_remove(const char *p) { (void)p; return -1; }
 int plat_rename(const char *a, const char *b) { (void)a; (void)b; return -1; }
-int plat_listdir(const char *d, void (*fn)(const char *, int, long, long, void *), void *ctx) { (void)d; (void)fn; (void)ctx; return -1; }
+int plat_listdir(const char *d, void (*fn)(const char *, int, long, long, void *), void *ctx)
+{
+    static const char *names[] = {"readme.html", "a.b.c", ".hidden", "ninechars.x", "ninechars", "NOTES.TXT", "lower", "x.y"};
+    unsigned i;
+    (void)d;
+    for (i = 0; i < sizeof names / sizeof *names; i++) fn(names[i], 0, 1, 1000000000L, ctx);
+    return 0;
+}
 void plat_sleep_ns(uint64_t ns) { (void)ns; }
 void plat_game_exit(int status) { exit(status); }
 void port_log(const char *fmt, ...) { (void)fmt; }
@@ -138,6 +147,15 @@ int main(void)
     port_ax.x = 3;
     bc_geninterrupt(0x33);
     CHECK(port_cx.x == 4);
+
+    /* findfirst passes over the names DOS could not have */
+    {
+        struct ffblk ff;
+        CHECK(findfirst("*.*", &ff, 0) == 0 && !strcmp(ff.ff_name, "NOTES.TXT"));
+        CHECK(findnext(&ff) == 0 && !strcmp(ff.ff_name, "LOWER"));
+        CHECK(findnext(&ff) == 0 && !strcmp(ff.ff_name, "X.Y"));
+        CHECK(findnext(&ff) != 0);
+    }
 
     snprintf(path, sizeof path, "rm -rf %s", root);
     if (system(path)) return 1;

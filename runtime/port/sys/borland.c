@@ -898,10 +898,19 @@ static int wild(const char *pat, const char *name)
     return 1;
 }
 
+/* Whether DOS could have a file of this name: 1 to 8 characters, and up to 3 more after a dot. A
+   program copies what findfirst gives into buffers of just that size. */
+static int is83(const char *name)
+{
+    const char *dot = strchr(name, '.');
+    size_t n = dot ? (size_t)(dot - name) : strlen(name);
+    return n >= 1 && n <= 8 && (!dot || (strlen(dot + 1) <= 3 && !strchr(dot + 1, '.')));
+}
+
 static void collect(const char *name, int isdir, long size, long mtime, void *ctx)
 {
     struct search *s = ctx;
-    if (strlen(name) > 12 || !wild(s->pat, name)) return;
+    if (!is83(name) || !wild(s->pat, name)) return;
     if (isdir && !(s->attrib & 0x10)) return;
     if (s->n == s->cap) {
         s->cap = s->cap ? s->cap * 2 : 32;
