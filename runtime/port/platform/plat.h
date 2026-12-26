@@ -76,6 +76,9 @@ typedef struct PlatHooks {
     void (*key)(uint8_t scancode);
     void (*pointer)(const PlatPointer *ev);
     void (*lifecycle)(int event);
+    void (*ending)(void);       /* the event loop is over, SDL still up: the last moment to stop the
+                                   game's thread, whose sleeps SDL_Quit would leave hanging (it sets
+                                   SDL's clock back) */
     /* A file or folder dropped on the window, or, on macOS, on the app's icon (in the Finder or
        the Dock, before or after it started): its path. May be NULL. */
     void (*drop)(const char *path);

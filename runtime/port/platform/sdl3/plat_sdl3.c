@@ -788,6 +788,7 @@ static int loop_step(void)
 /* After the loop: the window's things released. The game's status. */
 static int loop_end(void)
 {
+    if (hooks && hooks->ending) hooks->ending();
     if (L.ren) fprintf(stderr, PLAT_NAME ": %u presents, %u paced, %u passes with the window hidden\n", L.presents, L.paced, L.hidden_passes);
     if (L.tex) SDL_DestroyTexture(L.tex);
     if (L.ltex) SDL_DestroyTexture(L.ltex);
