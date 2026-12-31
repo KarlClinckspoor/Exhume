@@ -294,7 +294,7 @@ def scale():
         shutil.rmtree(work, ignore_errors=True)
 
 
-TABS = 6    # settings.h's SET_TABS; the rows' tab numbers are its enum (sound, controls, display, enhancements, fixes, game)
+TABS = 6    # settings.h's SET_TABS, without Cheats, which these games have no row for; the rows' tab numbers are its enum (sound, controls, display, enhancements, fixes, game)
 GAME = 5    # SET_TAB_GAME
 CYCLE, BOOL, SLIDER, FOLDER = range(4)
 

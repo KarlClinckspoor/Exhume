@@ -3,7 +3,7 @@
       runtime/port/sys/link.c -lpthread -o /tmp/link && /tmp/link
    The token first, frames whole and in order around the ring's end, a beat while the game sends nothing, a
    frame dropped and not waited for when the other end does not read, commands cut into lines however they
-   arrive, and the end from each side. */
+   arrive, the end from each side, and a second link after the first. */
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -87,7 +87,7 @@ int main(void)
     static uint8_t big[700000], got[1 << 20];
     struct sockaddr_in at;
     socklen_t len = sizeof at;
-    int listener = socket(AF_INET, SOCK_STREAM, 0), i, sent, k;
+    int listener = socket(AF_INET, SOCK_STREAM, 0), i, sent;
     uint32_t n;
     LinkPart parts[2];
     const char *c;
@@ -132,25 +132,24 @@ int main(void)
     CHECK((c = command()) && !strcmp(c, "state on"));
     CHECK((c = command()) && !strcmp(c, ""));
 
-    if (fork() == 0) {                  /* the end from this side, in a game of its own */
-        close(peer);
-        CHECK(link_start(ntohs(at.sin_port), "two") == 0);
-        CHECK(!link_send('z', "last", 4));
-        link_stop();
-        CHECK(!link_on());
-        _exit(fails != 0);
-    }
-    k = peer;
+    CHECK(link_start(ntohs(at.sin_port), "two") == -1 && link_on());        /* there is one */
+    CHECK(write(peer, "half a li", 9) == 9);
+    plat_sleep_ns(20000000);
+    close(peer);                        /* the end from the other side: the game plays on */
+    for (i = 0; i < 400 && link_on(); i++) plat_sleep_ns(5000000);
+    CHECK(!link_on() && link_send('x', "a", 1) == -1);
+
+    CHECK(link_start(ntohs(at.sin_port), "two") == 0 && link_on());         /* another, with nothing left of the first */
     peer = accept(listener, NULL, NULL);
-    CHECK(frame_but_beats(got, sizeof got, &n) == 'T' && n == 3);
+    CHECK(frame_but_beats(got, sizeof got, &n) == 'T' && n == 3 && !memcmp(got, "two", 3));
+    CHECK(write(peer, "new\n", 4) == 4);
+    CHECK((c = command()) && !strcmp(c, "new"));
+    CHECK(!link_send('z', "last", 4));
+    link_stop();                        /* and from this one */
+    CHECK(!link_on());
     CHECK(frame_but_beats(got, sizeof got, &n) == 'z' && n == 4 && !memcmp(got, "last", 4));
     CHECK(frame_but_beats(got, sizeof got, &n) == -1);
     close(peer);
-    peer = k;
-
-    close(peer);                        /* and from the other: the game plays on */
-    for (i = 0; i < 400 && link_on(); i++) plat_sleep_ns(5000000);
-    CHECK(!link_on() && link_send('x', "a", 1) == -1);
 
     printf("link: %d checks, %d failed\n", checks, fails);
     return fails != 0;

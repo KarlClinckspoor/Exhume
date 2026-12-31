@@ -7,8 +7,10 @@
 #define SETTINGS_H
 #include <stdint.h>
 
-enum { SET_TAB_SOUND, SET_TAB_CONTROLS, SET_TAB_DISPLAY, SET_TAB_ENHANCE, SET_TAB_FIXES, SET_TAB_GAME, SET_TABS };
-enum { SET_CYCLE, SET_BOOL, SET_SLIDER, SET_FOLDER };
+enum { SET_TAB_SOUND, SET_TAB_CONTROLS, SET_TAB_DISPLAY, SET_TAB_ENHANCE, SET_TAB_FIXES, SET_TAB_GAME,
+       SET_TAB_CHEATS, SET_TABS };       /* Cheats is there only when the table has a row for it */
+enum { SET_CYCLE, SET_BOOL, SET_SLIDER, SET_FOLDER,
+       SET_ACTION };    /* something to do, not a value: Enter or a click calls apply(0) */
 
 struct setting {
     int tab;
@@ -28,6 +30,8 @@ struct setting {
     int (*limit)(void);             /* SET_CYCLE, optional: how many of its values are offered now (Window
                                        scale: those that fit the display); a value past them shows and steps
                                        as the last, and the file keeps it */
+    const char *about;              /* the help line under the rows while this one is selected (NULL: none) */
+    const char *(*says)(void);      /* SET_ACTION: the row's word now, asked at each drawing (NULL: "Go") */
 };
 
 enum { SET_KEY_UP, SET_KEY_DOWN, SET_KEY_LEFT, SET_KEY_RIGHT, SET_KEY_TAB, SET_KEY_ENTER,

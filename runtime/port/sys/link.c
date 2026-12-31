@@ -193,6 +193,12 @@ int link_start(int port, const char *token)
 {
     struct sockaddr_in to;
     int one = 1;
+    if (up) {
+        if (!flag(&gone)) return -1;    /* there is one */
+        /* the last one's thread has ended: from the beginning */
+        out_head = out_tail = in_head = in_tail = frame_end = 0;
+        up = stopping = gone = 0;
+    }
 #ifdef _WIN32
     WSADATA wsa;
     u_long nonblocking = 1;

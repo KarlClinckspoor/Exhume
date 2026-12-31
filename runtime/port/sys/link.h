@@ -5,7 +5,8 @@
 #include <stddef.h>
 
 /* Connects to 127.0.0.1:PORT, where the other program listens, and sends TOKEN, by which it knows the
-   game it started. From main, before the game's thread. 0, or -1 after a message. */
+   game it started, or that it may join. From main, before the game's thread; or from the game's thread, while there
+   is none or the last one's other end is gone. 0, or -1 (after a message when nothing answers). */
 int link_start(int port, const char *token);
 int link_on(void);              /* the other end is there */
 

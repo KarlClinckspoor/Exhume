@@ -17,8 +17,8 @@ static void apply_vol(int v) { applied = v; applies++; }
 static const char *const cards[] = { "None", "Sound Blaster", "MT-32", NULL };
 static const char *const cards_stored[] = { "0", "3", "6", NULL };
 static const struct setting T[] = {
-    { SET_TAB_SOUND, "Music", SET_CYCLE, "music-test", cards, cards_stored, 0, 0, 0, 1, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_SOUND, "Volume", SET_SLIDER, "volume", NULL, NULL, 0, 100, 10, 100, 0, apply_vol, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Music", SET_CYCLE, "music-test", cards, cards_stored, 0, 0, 0, 1, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Volume", SET_SLIDER, "volume", NULL, NULL, 0, 100, 10, 100, 0, apply_vol, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 static const struct enhance_flag F[] = {
     { "skip-intro", "Starts at the main menu", ENH_TIMING, NULL, NULL },
@@ -29,7 +29,7 @@ static const struct enhance_flag F[] = {
 static const char *const scale_names[] = { "1x", "2x", "3x", "4x", "5x", "6x", "7x", "8x", NULL };
 static const char *const scale_stored[] = { "1", "2", "3", "4", "5", "6", "7", "8", NULL };
 static const struct setting S[] = {
-    { SET_TAB_DISPLAY, "Window scale", SET_CYCLE, "scale", scale_names, scale_stored, 0, 0, 0, 2, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_DISPLAY, "Window scale", SET_CYCLE, "scale", scale_names, scale_stored, 0, 0, 0, 2, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 /* settings.c's layout: the rows start at y 72, 20 high; a slider's track starts at x 248, 160 wide */
 #define ROW_Y 72
@@ -42,38 +42,46 @@ static int get_bad(void) { return -1; }
 static int get_big(void) { return 150; }
 static int get_two(void) { return 2; }
 static const struct setting G[] = {
-    { SET_TAB_SOUND, "Card", SET_CYCLE, NULL, cards, NULL, 0, 0, 0, 1, 0, NULL, get_bad, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_SOUND, "Level", SET_SLIDER, NULL, NULL, NULL, 0, 100, 10, 50, 0, NULL, get_big, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_SOUND, "Flag", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 1, 0, NULL, get_two, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Card", SET_CYCLE, NULL, cards, NULL, 0, 0, 0, 1, 0, NULL, get_bad, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Level", SET_SLIDER, NULL, NULL, NULL, 0, 100, 10, 50, 0, NULL, get_big, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Flag", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 1, 0, NULL, get_two, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 /* a row on each of the first three tabs, for walking the tab bar */
 static const struct setting K[] = {
-    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_CONTROLS, "B", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_DISPLAY, "C", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_CONTROLS, "B", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_DISPLAY, "C", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 /* a folder row under a bool, both on Sound: the folder row unselected (row 1) */
 static const struct setting P[] = {
-    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_SOUND, "Folder", SET_FOLDER, "folder-test", NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Folder", SET_FOLDER, "folder-test", NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 static int three(void) { return 3; }
 /* P's folder row as a restart one, as the games' folder rows are */
 static const struct setting R2[] = {
-    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_SOUND, "Folder", SET_FOLDER, "folder-test", NULL, NULL, 0, 0, 0, 0, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "A", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_SOUND, "Folder", SET_FOLDER, "folder-test", NULL, NULL, 0, 0, 0, 0, 1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 /* a row with tab -1 (settab.c's WEB_HIDDEN, the web's Window scale) before a Display row: on no tab */
 static int hidden_applies;
 static void apply_hidden(int v) { (void)v; hidden_applies++; }
 static const struct setting H[] = {
-    { -1, "Hidden", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, apply_hidden, NULL, NULL, NULL, NULL, NULL, NULL },
-    { SET_TAB_DISPLAY, "C", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { -1, "Hidden", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, apply_hidden, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    { SET_TAB_DISPLAY, "C", SET_BOOL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+};
+/* something to do, with a help line; and the Cheats tab, there only with a row on it */
+static int acts;
+static void act(int v) { (void)v; acts++; }
+static const char *acted(void) { return acts ? "Done" : "Do it"; }
+static const struct setting A[] = {
+    { SET_TAB_GAME, "Act", SET_ACTION, "act-test", NULL, NULL, 0, 0, 0, 0, 1, act, NULL, NULL, NULL, NULL, NULL, NULL, "What it does", acted },
+    { SET_TAB_CHEATS, "Cheat", SET_ACTION, NULL, NULL, NULL, 0, 0, 0, 0, 0, act, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 static char picked_from[256] = "unset";
 static int capture_pick(const char *start) { snprintf(picked_from, sizeof picked_from, "%s", start ? start : "(none)"); return 0; }
 static const struct setting L[] = {
-    { SET_TAB_DISPLAY, "Window scale", SET_CYCLE, "scale", scale_names, scale_stored, 0, 0, 0, 2, 0, NULL, NULL, NULL, NULL, NULL, NULL, three },
+    { SET_TAB_DISPLAY, "Window scale", SET_CYCLE, "scale", scale_names, scale_stored, 0, 0, 0, 2, 0, NULL, NULL, NULL, NULL, NULL, NULL, three, NULL, NULL },
 };
 int main(void)
 {
@@ -263,6 +271,33 @@ int main(void)
         }
         CHECK(settings_value(0) == 0 && hidden_applies == 0, "nor is it reached from any tab, by key or by click");
         CHECK(settings_draw(px), "and the screen draws");
+        settings_show(0);
+    }
+    {
+        char v[64];
+        static uint32_t was[SET_W * SET_H];
+        settings_init("h", A, 2, "Test");
+        settings_show(1);
+        CHECK(settings_help(0) && !strcmp(settings_help(0), "What it does") && !settings_help(1), "a row's help line is the table's");
+        settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB);
+        CHECK(settings_draw(was), "the screen draws with seven tabs");
+        settings_key(SET_KEY_ENTER);
+        CHECK(acts == 1 && !settings_note(0) && port_config_get("h", "act-test", v, sizeof v) != 0, "Enter does an action, once, and nothing is kept");
+        CHECK(settings_draw(px) && memcmp(px, was, sizeof px), "and its word is asked anew");
+        settings_pointer(VALUE_X + 4, ROW_Y + 5, 1); settings_pointer(VALUE_X + 4, ROW_Y + 5, 0);
+        CHECK(acts == 2, "a click does it too");
+        settings_key(SET_KEY_TAB); settings_key(SET_KEY_ENTER);
+        CHECK(acts == 3, "Cheats comes after Game");
+        settings_key(SET_KEY_TAB); settings_key(SET_KEY_ENTER);
+        CHECK(acts == 3, "and Sound after Cheats");
+        settings_init("h", A, 1, "Test");           /* no row on Cheats */
+        settings_show(1);
+        for (int t = 0; t < 6; t++) settings_key(SET_KEY_TAB);
+        settings_key(SET_KEY_ENTER);
+        CHECK(acts == 3, "without a row there is no Cheats: six tabs on is Sound again");
+        settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB); settings_key(SET_KEY_TAB);
+        settings_key(SET_KEY_ENTER);
+        CHECK(acts == 4, "and five on is Game");
         settings_show(0);
     }
     printf("%d failed\n", fails);

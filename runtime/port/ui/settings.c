@@ -53,7 +53,8 @@ static int same_folder(const char *a, const char *b)
 #define TITLE_X 16
 #define TITLE_Y 10
 #define TAB_Y 36
-#define TAB_W 100      /* six tabs across the 640 layer; "Enhancements" is 96 pixels */
+#define TABS_W 600     /* the tabs across the 640 layer: six of 100, "Enhancements" being 96 pixels; with more, each its
+                          name and an equal share of what is left */
 #define TAB_H 24
 #define ROW_Y 72
 #define ROW_H 20
@@ -78,7 +79,7 @@ static int same_folder(const char *a, const char *b)
 #define FOOTER "F11 opens this at any time \xC2\xB7 Esc closes"
 #endif
 
-static const char *const tab_name[SET_TABS] = { "Sound", "Controls", "Display", "Enhancements", "Fixes", "Game" };
+static const char *const tab_name[SET_TABS] = { "Sound", "Controls", "Display", "Enhancements", "Fixes", "Game", "Cheats" };
 
 static const char *home_dir = "";
 static const char *title_text = "";
@@ -149,6 +150,7 @@ static int load_value(int r)
     const struct setting *s = &rows[r];
     char text[PATH_MAX_LEN];
     int v, i;
+    if (s->kind == SET_ACTION) return 0;
     if (enh_bit[r] >= 0) return (int)(pending_enh >> enh_bit[r] & 1u);
     if (s->get) {
         v = s->get();
@@ -235,6 +237,9 @@ static void change(int r, int dir)
         if (n == value[r]) return;          /* at an end already: nothing to write or apply */
         value[r] = n;
         break;
+    case SET_ACTION:
+        if (s->apply) s->apply(0);
+        return;
     default:                            /* SET_FOLDER: the answer comes through settings_folder_chosen */
         if (getenv("PORT_FOLDER_ANSWER")) {     /* a test's answer in place of the dialog */
             pick_row = r;
@@ -284,7 +289,8 @@ void settings_init(const char *home, const struct setting *table, int n, const c
     for (i = 0; i < n && nrows < MAX_ROWS; i++) {
         rows[nrows] = table[i];
         /* a folder row's value is a word ("found") or a path, which does not say it opens a picker */
-        snprintf(help[nrows], sizeof help[nrows], "%s", table[i].kind == SET_FOLDER ? "Enter or click to choose a folder" : "");
+        snprintf(help[nrows], sizeof help[nrows], "%s", table[i].about ? table[i].about
+                 : table[i].kind == SET_FOLDER ? "Enter or click to choose a folder" : "");
         mark[nrows] = NULL;
         enh_bit[nrows++] = -1;
     }
@@ -370,6 +376,26 @@ static int tab_row(int tab, int k)
     return -1;
 }
 
+/* The tabs shown: all, but Cheats only with a row on it. */
+static int tab_shown(int tab) { return tab != SET_TAB_CHEATS || tab_count(tab) > 0; }
+
+/* Where TAB begins across the layer, and its width in *W. */
+static int tab_x(int tab, int *w)
+{
+    int t, n = 0, letters = 0, x = TITLE_X;
+    for (t = 0; t < SET_TABS; t++)
+        if (tab_shown(t)) {
+            n++;
+            letters += (int)strlen(tab_name[t]) * GLYPH_W;
+        }
+    for (t = 0;; t++) {
+        if (!tab_shown(t)) continue;
+        *w = n <= 6 ? TABS_W / 6 : (int)strlen(tab_name[t]) * GLYPH_W + (TABS_W - letters) / n;
+        if (t == tab) return x;
+        x += *w;
+    }
+}
+
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 /* tools/webcheck.mjs's start case: the labels of the rows on tab TAB, as the screen offers them,
@@ -398,7 +424,9 @@ static void scroll_to_sel(void)
    keep to the bar, so that Right, Right walks the tabs instead of changing the first row found. */
 static void set_tab(int t, int bar)
 {
+    int dir = t < cur_tab ? -1 : 1;
     cur_tab = (t % SET_TABS + SET_TABS) % SET_TABS;
+    while (!tab_shown(cur_tab)) cur_tab = (cur_tab + dir + SET_TABS) % SET_TABS;
     sel = !bar && tab_count(cur_tab) ? 0 : -1;
     top = 0;
 }
@@ -468,8 +496,13 @@ void settings_pointer(int x, int y, int down)
         if (drag_row >= 0) set_slider_from_x(drag_row, x);
         return;
     }
-    if (y >= TAB_Y && y < TAB_Y + TAB_H && x >= TITLE_X && x < TITLE_X + TAB_W * SET_TABS) {
-        set_tab((x - TITLE_X) / TAB_W, 0);
+    if (y >= TAB_Y && y < TAB_Y + TAB_H) {
+        for (k = 0; k < SET_TABS; k++) {
+            int w, at;
+            if (!tab_shown(k)) continue;
+            at = tab_x(k, &w);
+            if (x >= at && x < at + w) set_tab(k, 0);
+        }
         return;
     }
     if (y < ROW_Y || y >= ROW_Y + ROW_H * VISIBLE) return;
@@ -556,6 +589,9 @@ static void value_text(const struct setting *s, int r, char *out, size_t n)
     case SET_SLIDER:
         snprintf(out, n, "%d", value[r]);
         break;
+    case SET_ACTION:
+        snprintf(out, n, "[ %s ]", s->says ? s->says() : "Go");
+        break;
     default:
         if (s->show) {                      /* the row's own word for its folder ("found", "not found") */
             snprintf(out, n, "%s", s->show(path[r]));
@@ -579,14 +615,15 @@ int settings_draw(uint32_t *px)
     text(px, TITLE_X, TITLE_Y, rgb(C_SELECT), title_text, -1);
 
     for (t = 0; t < SET_TABS; t++) {
-        int x = TITLE_X + t * TAB_W;
-        int len = (int)strlen(tab_name[t]) * GLYPH_W;
+        int w, x, len = (int)strlen(tab_name[t]) * GLYPH_W;
+        if (!tab_shown(t)) continue;
+        x = tab_x(t, &w);
         if (t == cur_tab && sel < 0) {
-            fill(px, x, TAB_Y, TAB_W - 4, TAB_H, rgb(C_SELECT));
-            text(px, x + (TAB_W - 4 - len) / 2, TAB_Y + 4, rgb(C_BACK), tab_name[t], -1);
+            fill(px, x, TAB_Y, w - 4, TAB_H, rgb(C_SELECT));
+            text(px, x + (w - 4 - len) / 2, TAB_Y + 4, rgb(C_BACK), tab_name[t], -1);
         } else {
-            text(px, x + (TAB_W - 4 - len) / 2, TAB_Y + 4, rgb(t == cur_tab ? C_SELECT : C_DIM), tab_name[t], -1);
-            if (t == cur_tab) fill(px, x, TAB_Y + TAB_H - 2, TAB_W - 4, 2, rgb(C_SELECT));
+            text(px, x + (w - 4 - len) / 2, TAB_Y + 4, rgb(t == cur_tab ? C_SELECT : C_DIM), tab_name[t], -1);
+            if (t == cur_tab) fill(px, x, TAB_Y + TAB_H - 2, w - 4, 2, rgb(C_SELECT));
         }
     }
 
