@@ -61,7 +61,7 @@ it instead of the VGA and CRTC sections.
 Everything goes under [replay] work (default <build>/replay) unless an OUT says otherwise. The
 game data comes from [replay] data.
 """
-import os, sys, re, json, struct, zlib, hashlib, shutil, subprocess, shlex, copy
+import os, sys, re, json, struct, zlib, hashlib, shutil, subprocess, shlex, copy, collections.abc
 
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
@@ -216,20 +216,41 @@ def sources_stem(p): return os.path.splitext(os.path.basename(p))[0].upper()
 
 # ---- reading the files --------------------------------------------------------------------
 
-def read_dump(path):
-    """STATE.OUT as a list of checkpoints: dicts with kind, n, events, time and sections."""
-    if os.path.isdir(path): path = os.path.join(path, 'STATE.OUT')
-    d = open(path, 'rb').read(); p = 0; out = []
-    while p + 20 <= len(d):
-        if d[p:p + 4] != b'CKPT': raise SystemExit(f'{path}: no checkpoint at byte {p}')
-        kind, n, ev, t, ns = struct.unpack_from('<HHIIH', d, p + 4); p += 18
+class Dump(collections.abc.Sequence):
+    """The checkpoints of a STATE.OUT, each read from the file when it is asked for: a session of hours writes gigabytes."""
+
+    def __init__(self, path):
+        self.path, self.at = path, []
+        size = os.path.getsize(path); p = 0
+        with open(path, 'rb') as f:
+            while p + 20 <= size:
+                f.seek(p); h = f.read(18)
+                if h[:4] != b'CKPT': raise SystemExit(f'{path}: no checkpoint at byte {p}')
+                self.at.append(p); p += 18
+                for _ in range(struct.unpack_from('<H', h, 16)[0]):
+                    if p + 8 > size: break
+                    f.seek(p); p += 8 + struct.unpack('<4xI', f.read(8))[0]
+        self.end = min(p, size)
+
+    def __len__(self): return len(self.at)
+
+    def __getitem__(self, i):
+        if isinstance(i, slice): return [self[k] for k in range(*i.indices(len(self)))]
+        i = range(len(self))[i]
+        with open(self.path, 'rb') as f:
+            f.seek(self.at[i]); d = f.read((self.at[i + 1] if i + 1 < len(self) else self.end) - self.at[i])
+        kind, n, ev, t, ns = struct.unpack_from('<HHIIH', d, 4); p = 18
         secs = {}
         for _ in range(ns):
             if p + 8 > len(d): break
             tag = d[p:p + 4].decode('latin1'); ln = struct.unpack_from('<I', d, p + 4)[0]; p += 8
             secs[tag] = d[p:p + ln]; p += ln
-        out.append(dict(kind=kind, n=n, events=ev, time=t, secs=secs))
-    return out
+        return dict(kind=kind, n=n, events=ev, time=t, secs=secs)
+
+
+def read_dump(path):
+    """STATE.OUT as a sequence of checkpoints: dicts with kind, n, events, time and sections."""
+    return Dump(os.path.join(path, 'STATE.OUT') if os.path.isdir(path) else path)
 
 
 def read_log(path):
